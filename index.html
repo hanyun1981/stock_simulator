@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>資產機率錐模擬器 · VWRA / 台積電</title>
+<style>
+  :root{
+    --bg:#F4F2EC; --panel:#FFFFFF; --ink:#22272A; --muted:#6C706D;
+    --hair:rgba(34,39,42,0.12); --hair2:rgba(34,39,42,0.22);
+    --vwra:#2E7D74; --vwra-soft:rgba(46,125,116,0.14);
+    --tsmc:#BC6A3C; --tsmc-soft:rgba(188,106,60,0.14);
+    --gold:#9C7A24; --danger:#A4322B; --good:#2E7D74;
+    --r:10px;
+    --mono:"SFMono-Regular",ui-monospace,"Roboto Mono","Menlo",Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6;
+    -webkit-font-smoothing:antialiased;padding:28px 18px 60px}
+  .wrap{max-width:920px;margin:0 auto}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;
+    color:var(--gold);margin:0 0 6px}
+  h1{font-size:25px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
+  .lede{color:var(--muted);font-size:15px;margin:0 0 24px;max-width:640px}
+  .grid{display:grid;gap:18px}
+  @media(min-width:760px){.controls{grid-template-columns:1fr 1fr}}
+  .panel{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r);padding:18px}
+  .asset-h{display:flex;align-items:center;gap:9px;margin:0 0 14px}
+  .dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .asset-h h2{font-size:16px;font-weight:600;margin:0}
+  .asset-h .tag{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto}
+  .field{margin-bottom:14px}
+  .field:last-child{margin-bottom:0}
+  .field label{display:flex;justify-content:space-between;align-items:baseline;
+    font-size:13px;color:var(--muted);margin-bottom:5px}
+  .field .val{font-family:var(--mono);font-size:13px;color:var(--ink);font-weight:500}
+  input[type=number]{width:100%;font-family:var(--mono);font-size:15px;padding:8px 10px;
+    border:1px solid var(--hair2);border-radius:7px;background:var(--bg);color:var(--ink)}
+  input[type=number]:focus{outline:none;border-color:var(--ink)}
+  input[type=range]{width:100%;-webkit-appearance:none;appearance:none;height:4px;border-radius:3px;
+    background:var(--hair2);margin:8px 0;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+    background:var(--panel);border:2px solid var(--ink);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;
+    background:var(--panel);border:2px solid var(--ink);cursor:pointer}
+  .shared{margin-top:18px}
+  .shared .row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:560px){.shared .row{grid-template-columns:1fr}}
+  .chart-wrap{margin-top:18px;position:relative}
+  canvas{display:block;width:100%}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .legend i{display:inline-block;width:22px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:6px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:18px}
+  .stat{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r);padding:13px 15px}
+  .stat .k{font-size:12px;color:var(--muted);margin:0 0 4px}
+  .stat .v{font-family:var(--mono);font-size:21px;font-weight:600;margin:0;letter-spacing:-.01em}
+  .stat .s{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin:3px 0 0}
+  .bar{margin-top:18px}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+  button{font-family:var(--sans);font-size:13px;padding:8px 14px;border-radius:7px;
+    border:1px solid var(--hair2);background:var(--panel);color:var(--ink);cursor:pointer}
+  button:hover{border-color:var(--ink)}
+  button:active{transform:scale(.98)}
+  .hint{font-size:12.5px;color:var(--muted)}
+  .note{font-size:12.5px;color:var(--muted);line-height:1.65;margin-top:26px;
+    padding-top:16px;border-top:1px solid var(--hair)}
+  .readout{font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--hair);
+    border-radius:var(--r);padding:14px 16px;margin-top:18px;line-height:1.7}
+  .readout b{font-weight:600}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Monte Carlo · 機率錐</p>
+  <h1>你的資產不是一個數字，是一整片可能</h1>
+  <p class="lede">調整兩個部位的金額、年化報酬與波動度，模擬器會跑數千條隨機路徑，畫出十年（或任意年期）後資產的可能範圍。同樣的期望報酬，波動越大，結局攤得越開。</p>
+
+  <div class="grid controls">
+    <div class="panel">
+      <div class="asset-h"><span class="dot" style="background:var(--vwra)"></span><h2>VWRA 全球部位</h2><span class="tag">分散</span></div>
+      <div class="field">
+        <label>金額（新台幣）</label>
+        <input id="amtV" type="number" value="1000000" step="50000" min="0">
+      </div>
+      <div class="field">
+        <label>年化報酬 <span class="val" id="retV-v">8%</span></label>
+        <input id="retV" type="range" min="0" max="20" value="8" step="0.5">
+      </div>
+      <div class="field">
+        <label>波動度（年化標準差） <span class="val" id="volV-v">16%</span></label>
+        <input id="volV" type="range" min="2" max="50" value="16" step="1">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="asset-h"><span class="dot" style="background:var(--tsmc)"></span><h2>台積電 2330</h2><span class="tag">集中</span></div>
+      <div class="field">
+        <label>金額（新台幣）</label>
+        <input id="amtT" type="number" value="1000000" step="50000" min="0">
+      </div>
+      <div class="field">
+        <label>年化報酬 <span class="val" id="retT-v">12%</span></label>
+        <input id="retT" type="range" min="0" max="25" value="12" step="0.5">
+      </div>
+      <div class="field">
+        <label>波動度（年化標準差） <span class="val" id="volT-v">32%</span></label>
+        <input id="volT" type="range" min="2" max="70" value="32" step="1">
+      </div>
+    </div>
+  </div>
+
+  <div class="panel shared">
+    <div class="row">
+      <div class="field" style="margin:0">
+        <label>年期 <span class="val" id="yrs-v">10 年</span></label>
+        <input id="yrs" type="range" min="1" max="30" value="10" step="1">
+      </div>
+      <div class="field" style="margin:0">
+        <label>兩資產相關性 <span class="val" id="rho-v">0.60</span></label>
+        <input id="rho" type="range" min="0" max="0.95" value="0.6" step="0.05">
+      </div>
+    </div>
+    <p class="hint" style="margin:12px 0 0">相關性越高，代表 VWRA 與台積電越容易一起漲、一起跌——分散的效果就越弱。台積電本身就在 VWRA 與台股裡，兩者實際相關性偏高。</p>
+  </div>
+
+  <div class="readout" id="readout"></div>
+
+  <div class="chart-wrap">
+    <canvas id="fan" aria-label="資產價值機率錐圖"></canvas>
+    <div class="sr" id="fan-sr"></div>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--vwra-soft)"></i>P5–P95（90% 的結局落在此區間）</span>
+    <span><i style="background:rgba(46,125,116,0.30)"></i>P25–P75</span>
+    <span><i style="background:var(--ink)"></i>中位數路徑</span>
+    <span><i style="background:var(--hair2)"></i>起始本金</span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <canvas id="hist" aria-label="到期資產分布直方圖"></canvas>
+  </div>
+
+  <div class="toolbar">
+    <button id="reroll">重新抽樣</button>
+    <button id="reset">回到預設</button>
+    <span class="hint" id="paths-note"></span>
+  </div>
+
+  <p class="note">
+    模型：每項資產以幾何布朗運動（對數常態報酬）模擬，年化報酬為你設定的期望值，波動度為年化標準差，兩資產以你設定的相關性產生關聯的隨機衝擊，每次跑 2,000 條路徑。
+    機率錐顯示各年度所有路徑的百分位區間；下方直方圖是到期年資產總額的分布。
+    拖動滑桿時會以固定隨機種子即時更新（讓變化平滑可比），按「重新抽樣」可換一組隨機路徑看抽樣變異。
+    所有數字都是你自己輸入的假設，不是預測，也不構成投資建議。波動度與相關性對結局範圍的影響，往往比期望報酬本身更大——這正是這個工具想讓你親眼看到的事。
+  </p>
+</div>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var NF=new Intl.NumberFormat("en-US");
+  function ntd(n){return "NT$"+NF.format(Math.round(n))}
+  function ntdShort(n){
+    var a=Math.abs(n);
+    if(a>=1e8) return "NT$"+(n/1e8).toFixed(2)+"億";
+    if(a>=1e4) return "NT$"+(n/1e4).toFixed(0)+"萬";
+    return "NT$"+NF.format(Math.round(n));
+  }
+  // seeded RNG
+  function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+  var seed=12345, rng=mulberry32(seed), spare=null;
+  function gauss(){ if(spare!==null){var s=spare;spare=null;return s;}
+    var u=0,v=0,s=0; do{u=2*rng()-1;v=2*rng()-1;s=u*u+v*v;}while(s>=1||s===0);
+    var m=Math.sqrt(-2*Math.log(s)/s); spare=v*m; return u*m; }
+
+  var N=2000;
+  var bands, finalTotals, startTotal, stats;
+
+  function pct(sorted,p){
+    var idx=(sorted.length-1)*p, lo=Math.floor(idx), hi=Math.ceil(idx);
+    if(lo===hi) return sorted[lo];
+    return sorted[lo]+(sorted[hi]-sorted[lo])*(idx-lo);
+  }
+
+  function simulate(){
+    rng=mulberry32(seed); spare=null;
+    var amtV=Math.max(0,+$("amtV").value||0), amtT=Math.max(0,+$("amtT").value||0);
+    var muV=(+$("retV").value)/100, sigV=(+$("volV").value)/100;
+    var muT=(+$("retT").value)/100, sigT=(+$("volT").value)/100;
+    var T=+$("yrs").value, rho=+$("rho").value;
+    var driftV=Math.log(1+muV)-0.5*sigV*sigV;
+    var driftT=Math.log(1+muT)-0.5*sigT*sigT;
+    var k=Math.sqrt(1-rho*rho);
+
+    var V=new Float64Array(N), Tk=new Float64Array(N);
+    for(var i=0;i<N;i++){V[i]=amtV;Tk[i]=amtT;}
+    startTotal=amtV+amtT;
+    bands=[{p5:startTotal,p25:startTotal,p50:startTotal,p75:startTotal,p95:startTotal}];
+
+    for(var t=1;t<=T;t++){
+      var tot=new Float64Array(N);
+      for(i=0;i<N;i++){
+        var z1=gauss(), z2=rho*z1+k*gauss();
+        V[i]*=Math.exp(driftV+sigV*z1);
+        Tk[i]*=Math.exp(driftT+sigT*z2);
+        tot[i]=V[i]+Tk[i];
+      }
+      var s=Float64Array.from(tot).sort();
+      bands.push({p5:pct(s,0.05),p25:pct(s,0.25),p50:pct(s,0.5),p75:pct(s,0.75),p95:pct(s,0.95)});
+      if(t===T) finalTotals=s;
+    }
+    // stats
+    var mean=0; for(i=0;i<N;i++) mean+=finalTotals[i]; mean/=N;
+    var loss=0, dbl=0;
+    for(i=0;i<N;i++){ if(finalTotals[i]<startTotal) loss++; if(finalTotals[i]>=2*startTotal) dbl++; }
+    var med=pct(finalTotals,0.5);
+    stats={mean:mean,median:med,p5:pct(finalTotals,0.05),p95:pct(finalTotals,0.95),
+      probLoss:loss/N,probDouble:dbl/N,
+      cagrMed:Math.pow(med/startTotal,1/T)-1, years:T};
+    render();
+  }
+
+  function setupCanvas(cv,h){
+    var dpr=window.devicePixelRatio||1;
+    var w=cv.clientWidth||cv.parentElement.clientWidth;
+    cv.width=w*dpr; cv.height=h*dpr; cv.style.height=h+"px";
+    var ctx=cv.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,1,1);
+    return {ctx:ctx,w:w,h:h};
+  }
+
+  function drawFan(){
+    var c=setupCanvas($("fan"),300), ctx=c.ctx, w=c.w, h=c.h;
+    var padL=58,padR=14,padT=12,padB=26;
+    var T=stats.years;
+    var maxV=0,minV=Infinity;
+    bands.forEach(function(b){ if(b.p95>maxV)maxV=b.p95; if(b.p5<minV)minV=b.p5; });
+    minV=Math.min(minV,startTotal); maxV=Math.max(maxV,startTotal);
+    var pad=(maxV-minV)*0.06||maxV*0.06; maxV+=pad; minV=Math.max(0,minV-pad);
+    var X=function(yr){return padL+(w-padL-padR)*(yr/T)},
+        Y=function(v){return padT+(h-padT-padB)*(1-(v-minV)/(maxV-minV))};
+    ctx.clearRect(0,0,w,h);
+    // gridlines + y labels
+    ctx.font="11px "+getComputedStyle(document.body).fontFamily;
+    ctx.textBaseline="middle";
+    var styles=getComputedStyle(document.documentElement);
+    var hair=styles.getPropertyValue("--hair").trim();
+    var muted=styles.getPropertyValue("--muted").trim();
+    var ink=styles.getPropertyValue("--ink").trim();
+    var vwra=styles.getPropertyValue("--vwra").trim();
+    for(var g=0;g<=4;g++){
+      var vv=minV+(maxV-minV)*g/4, yy=Y(vv);
+      ctx.strokeStyle=hair; ctx.lineWidth=1; ctx.beginPath();
+      ctx.moveTo(padL,yy); ctx.lineTo(w-padR,yy); ctx.stroke();
+      ctx.fillStyle=muted; ctx.textAlign="right";
+      ctx.fillText(ntdShort(vv),padL-8,yy);
+    }
+    // x labels
+    ctx.textAlign="center"; ctx.textBaseline="top";
+    var step=T<=10?1:(T<=20?2:5);
+    for(var yr=0;yr<=T;yr+=step){ ctx.fillStyle=muted; ctx.fillText(yr+"年",X(yr),h-padB+8); }
+    // band P5-P95
+    function area(loKey,hiKey,fill){
+      ctx.beginPath();
+      bands.forEach(function(b,i){var x=X(i);if(i===0)ctx.moveTo(x,Y(b[hiKey]));else ctx.lineTo(x,Y(b[hiKey]));});
+      for(var i=bands.length-1;i>=0;i--){ctx.lineTo(X(i),Y(bands[i][loKey]));}
+      ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
+    }
+    area("p5","p95","rgba(46,125,116,0.12)");
+    area("p25","p75","rgba(46,125,116,0.26)");
+    // start line
+    ctx.strokeStyle="rgba(34,39,42,0.30)"; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(padL,Y(startTotal)); ctx.lineTo(w-padR,Y(startTotal)); ctx.stroke();
+    ctx.setLineDash([]);
+    // median
+    ctx.strokeStyle=ink; ctx.lineWidth=2; ctx.beginPath();
+    bands.forEach(function(b,i){var x=X(i),y=Y(b.p50);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+    ctx.stroke();
+    $("fan-sr").textContent="到第"+T+"年，資產中位數約"+ntd(stats.median)+"，90%區間約"+ntd(stats.p5)+"到"+ntd(stats.p95)+"。";
+  }
+
+  function drawHist(){
+    var c=setupCanvas($("hist"),150), ctx=c.ctx, w=c.w, h=c.h;
+    var padL=8,padR=8,padT=8,padB=22;
+    var lo=finalTotals[0], hi=finalTotals[finalTotals.length-1];
+    if(hi<=lo) hi=lo+1;
+    var bins=36, counts=new Array(bins).fill(0);
+    for(var i=0;i<finalTotals.length;i++){
+      var b=Math.floor((finalTotals[i]-lo)/(hi-lo)*bins); if(b>=bins)b=bins-1; if(b<0)b=0; counts[b]++;
+    }
+    var maxc=Math.max.apply(null,counts);
+    ctx.clearRect(0,0,w,h);
+    var bw=(w-padL-padR)/bins;
+    var styles=getComputedStyle(document.documentElement);
+    var startB=Math.floor((startTotal-lo)/(hi-lo)*bins);
+    for(i=0;i<bins;i++){
+      var bh=(h-padT-padB)*(counts[i]/maxc);
+      var x=padL+i*bw, y=h-padB-bh;
+      ctx.fillStyle = i<startB ? "rgba(164,50,43,0.45)" : "rgba(46,125,116,0.55)";
+      ctx.fillRect(x,y,Math.max(1,bw-1),bh);
+    }
+    // markers
+    function mark(v,col,lab){
+      var mx=padL+(v-lo)/(hi-lo)*(w-padL-padR);
+      ctx.strokeStyle=col; ctx.lineWidth=1.5; ctx.beginPath();
+      ctx.moveTo(mx,padT-2); ctx.lineTo(mx,h-padB); ctx.stroke();
+      ctx.fillStyle=col; ctx.font="10.5px "+getComputedStyle(document.body).fontFamily;
+      ctx.textAlign="center"; ctx.textBaseline="top"; ctx.fillText(lab,Math.min(Math.max(mx,18),w-18),h-padB+5);
+    }
+    mark(startTotal,"rgba(34,39,42,0.55)","本金");
+    mark(stats.median,styles.getPropertyValue("--ink").trim(),"中位");
+  }
+
+  function render(){
+    drawFan(); drawHist();
+    var pct0=function(x){return Math.round(x*100)+"%"};
+    var s=stats;
+    var html="";
+    function card(k,v,sub){return '<div class="stat"><p class="k">'+k+'</p><p class="v">'+v+'</p><p class="s">'+sub+'</p></div>';}
+    html+=card("中位數（P50）",ntdShort(s.median),"年化約 "+(s.cagrMed*100).toFixed(1)+"%");
+    html+=card("悲觀（P5）",ntdShort(s.p5),"5% 機率更差");
+    html+=card("樂觀（P95）",ntdShort(s.p95),"5% 機率更好");
+    html+=card("虧損機率",pct0(s.probLoss),"低於本金的路徑");
+    html+=card("翻倍機率",pct0(s.probDouble),"≥ 2 倍本金");
+    html+=card("期望值（平均）",ntdShort(s.mean),"少數極端值會拉高");
+    $("stats").innerHTML=html;
+    $("paths-note").textContent="每次模擬 "+NF.format(N)+" 條路徑 · 種子 "+seed;
+
+    var spread=s.p95-s.p5;
+    $("readout").innerHTML="到第 <b>"+s.years+"</b> 年，你的資產中位數約 <b>"+ntd(s.median)+
+      "</b>，但 90% 的可能結局散布在 <b>"+ntd(s.p5)+"</b> 到 <b>"+ntd(s.p95)+
+      "</b> 之間——跨度約 <b>"+ntd(spread)+"</b>。有 <b>"+Math.round(s.probLoss*100)+
+      "%</b> 的路徑連本金都守不住。把台積電的波動度往上拉，看這個區間如何被撐開。";
+  }
+
+  var ids=["amtV","retV","volV","amtT","retT","volT","yrs","rho"];
+  ids.forEach(function(id){
+    var el=$(id);
+    el.addEventListener("input",function(){
+      if(id==="retV")$("retV-v").textContent=el.value+"%";
+      if(id==="volV")$("volV-v").textContent=el.value+"%";
+      if(id==="retT")$("retT-v").textContent=el.value+"%";
+      if(id==="volT")$("volT-v").textContent=el.value+"%";
+      if(id==="yrs")$("yrs-v").textContent=el.value+" 年";
+      if(id==="rho")$("rho-v").textContent=(+el.value).toFixed(2);
+      simulate();
+    });
+  });
+  $("reroll").addEventListener("click",function(){ seed=(seed*16807+13)>>>0; simulate(); });
+  $("reset").addEventListener("click",function(){
+    var d={amtV:1000000,retV:8,volV:16,amtT:1000000,retT:12,volT:32,yrs:10,rho:0.6};
+    for(var k in d){$(k).value=d[k];}
+    $("retV-v").textContent="8%";$("volV-v").textContent="16%";
+    $("retT-v").textContent="12%";$("volT-v").textContent="32%";
+    $("yrs-v").textContent="10 年";$("rho-v").textContent="0.60";
+    seed=12345; simulate();
+  });
+  window.addEventListener("resize",function(){ if(stats)render(); });
+  simulate();
+})();
+</script>
+</body>
+</html>
